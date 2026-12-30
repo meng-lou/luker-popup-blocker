@@ -1,0 +1,13 @@
+{
+  "name": "luker-popup-blocker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Luker 弹窗屏蔽扩展（toast / 通用弹窗 / 原生对话框 / 网页对话框）",
+  "type": "module",
+  "scripts": {
+    "test": "node tests/blocker.test.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.49.0"
+  }
+}

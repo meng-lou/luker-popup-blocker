@@ -1,0 +1,17 @@
+{
+  "display_name": "弹窗屏蔽",
+  "loading_order": 0,
+  "dependencies": [],
+  "js": "index.js",
+  "author": "meng-lou",
+  "version": "1.0.0",
+  "homePage": "https://github.com/meng-lou/luker-popup-blocker",
+  "auto_update": true,
+  "hooks": {
+    "activate": "onActivate",
+    "enable": "onActivate",
+    "disable": "onDisable",
+    "clean": "onDisable",
+    "delete": "onDisable"
+  }
+}
