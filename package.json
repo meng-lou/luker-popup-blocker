@@ -1,6 +1,6 @@
 {
   "name": "luker-popup-blocker",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Luker 弹窗屏蔽扩展（toast / 通用弹窗 / 原生对话框 / 网页对话框）",
   "type": "module",

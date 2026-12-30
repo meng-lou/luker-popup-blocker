@@ -1,15 +1,15 @@
 # 弹窗屏蔽（luker-popup-blocker）
 
-Luker 扩展：屏蔽页面里的各类弹窗与提示，默认全部拦截，可在扩展设置里逐项开关或加白名单。
+Luker 扩展：屏蔽页面里自动弹出的公告、更新提示、通知权限、性能告警与 toast 等；自己点击触发的确认框、输入框和设置面板默认放行，不会把界面点不动。可在扩展设置里逐项开关或加白名单。
 
 ## 屏蔽范围
 
 | 类别 | 说明 | 默认 |
 | --- | --- | --- |
 | 提示通知（toast） | 右上角 / 底部的浮条提示，接管 `toastr.info / success / warning / error`，同时隐藏 `#toast-container` | 屏蔽 |
-| 通用弹窗 | Luker 的 `Popup` / `callGenericPopup`：确认、信息、输入框、裁剪等对话框 | 屏蔽，自动取消 |
-| 原生对话框 | `window.alert` / `confirm` / `prompt` | 屏蔽，`confirm` 返回 `false`、`prompt` 返回 `null` |
-| 其他网页对话框 | 通过 `<dialog>` 打开的公告、更新、引导等（如更新日志 `wn-dialog`、引导 `lw-onb-dialog`、更新中心 `uc-dialog` 等），自动按 Esc 关闭，必要时点关闭按钮或强制关闭 | 屏蔽 |
+| 通用弹窗 | Luker 的 `Popup` / `callGenericPopup`：确认、信息、输入框、裁剪等对话框 | 自动弹出的屏蔽（默认取消）；点击触发的放行 |
+| 原生对话框 | `window.alert` / `confirm` / `prompt` | 自动调用的屏蔽（`confirm` 返回 `false`、`prompt` 返回 `null`）；点击触发的放行 |
+| 其他网页对话框 | 通过 `<dialog>` 打开的公告、更新、引导等（如更新日志 `wn-dialog`、引导 `lw-onb-dialog`、更新中心 `uc-dialog` 等），自动按 Esc 关闭，必要时点关闭按钮或强制关闭 | 自动弹出的屏蔽；点击触发的放行 |
 | 应用窗口（LukerWindow） | `.dw-layer`，如账号窗口等完整窗口界面 | 保留（不屏蔽） |
 | `window.open` | 新窗口 / 新标签页 | 保留（不屏蔽） |
 
@@ -61,6 +61,7 @@ LukerPopupBlocker.clearStats();
 - 通用弹窗在 `Popup.prototype.show()` 处截住，不会闪现再关；对应的 promise 会立刻按配置的结果 resolve，调用方的逻辑正常继续（按「取消」处理）。
 - 其他 `<dialog>` 弹窗交给它们自己的 Esc / 关闭逻辑，让应用做完清理；若 200ms 内没关掉会尝试点关闭按钮，仍不行才强制 `close()` 并移除。
 - **停用扩展时会完整还原所有钩子**（原生函数、`Popup.prototype.show`、`dialog.showModal`、`toastr` 方法等），无需刷新页面。
+- **为什么要「只拦自动弹窗」**：Luker 和星港的很多按钮（切回原版界面、新对话、扩展管理、删除确认等）都靠 `Popup` 确认框完成，一刀切拦截会让这些按钮「点了没反应」。开启后这些都能正常用，自动弹的公告/更新/权限请求/性能告警仍会被拦。
 - 不处理：`<iframe>`（含酒馆助手脚本运行环境）里的弹窗、页面内嵌的自定义 `div` 面板（如世界书面板、角色面板），以及浏览器自己的权限提示。
 
 ## 开发与测试

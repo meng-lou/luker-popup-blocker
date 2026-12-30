@@ -443,5 +443,66 @@ const wait = (page, ms) => page.waitForTimeout(ms);
     console.log('D 停用还原 / 重新启用 ok');
 }
 
+// 5. 只拦自动弹窗：用户真实点击触发的弹窗放行，自动弹窗继续拦；可切回严格模式
+{
+    const page = await openPage();
+    await page.evaluate(async () => {
+        window.mod = await import('/index.js');
+        await window.LukerPopupBlocker.ready;
+    });
+    // 5.1 无点击时自动弹窗仍被拦
+    const auto = await page.evaluate(async () => {
+        const { callGenericPopup, POPUP_TYPE } = await import('/scripts/popup.js');
+        return await callGenericPopup('自动公告', POPUP_TYPE.CONFIRM);
+    });
+    assert.equal(auto, null);
+
+    // 5.2 真实鼠标点击后，普通确认框放行并等待用户选择
+    await page.mouse.click(30, 500);
+    const admitted = await page.evaluate(async () => {
+        const { callGenericPopup, POPUP_TYPE, Popup, POPUP_RESULT } = await import('/scripts/popup.js');
+        const promise = callGenericPopup('切回原版界面？', POPUP_TYPE.CONFIRM);
+        await new Promise((r) => setTimeout(r, 200));
+        const dlg = document.querySelector('dialog.popup[data-id][open]');
+        const open = !!dlg;
+        Popup.util.popups[0]?.complete(POPUP_RESULT.AFFIRMATIVE);
+        const value = await promise;
+        return { open, value, onlyAuto: LukerPopupBlocker.config.onlyAuto };
+    });
+    assert.equal(admitted.onlyAuto, true);
+    assert.equal(admitted.open, true);
+    assert.equal(admitted.value, 1);
+
+    // 5.3 点击后的时间窗内原生 confirm 也放行；过了时间窗恢复拦截
+    const native1 = await page.evaluate(() => {
+        const before = window.__native.confirm;
+        const r = window.confirm('用户点出来的确认');
+        return { r, called: window.__native.confirm - before };
+    });
+    assert.equal(native1.r, true);
+    assert.equal(native1.called, 1);
+    await wait(page, 2800);
+    const native2 = await page.evaluate(() => {
+        const before = window.__native.confirm;
+        const r = window.confirm('超时后的自动确认');
+        return { r, called: window.__native.confirm - before };
+    });
+    assert.equal(native2.r, false);
+    assert.equal(native2.called, 0);
+
+    // 5.4 关掉 onlyAuto 后，点击触发的弹窗也按旧行为拦截
+    await page.mouse.click(30, 500);
+    const strict = await page.evaluate(async () => {
+        LukerPopupBlocker.update({ onlyAuto: false });
+        const { callGenericPopup, POPUP_TYPE } = await import('/scripts/popup.js');
+        const v = await callGenericPopup('严格模式下的确认', POPUP_TYPE.CONFIRM);
+        LukerPopupBlocker.update({ onlyAuto: true });
+        return v;
+    });
+    assert.equal(strict, null);
+    await page.close();
+    console.log('E 只拦自动弹窗（点击触发放行） ok');
+}
+
 await browser.close();
 console.log('全部通过');

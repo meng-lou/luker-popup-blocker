@@ -3,10 +3,11 @@
 // 顶层即生效：清掉启动阶段的提示通知，并挂上各类拦截钩子。
 
 const NS = 'luker-popup-blocker';
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 
 const DEFAULTS = Object.freeze({
     enabled: true,
+    onlyAuto: true, // 只拦自动弹出的；用户点击触发的确认框 / 面板放行
     toast: true,
     popup: true,
     popupAction: 'cancel', // cancel | confirm | reject
@@ -17,7 +18,10 @@ const DEFAULTS = Object.freeze({
     whitelist: '',
 });
 
-const BOOLEAN_KEYS = ['enabled', 'toast', 'popup', 'native', 'dialogs', 'appWindows', 'windowOpen'];
+const BOOLEAN_KEYS = ['enabled', 'onlyAuto', 'toast', 'popup', 'native', 'dialogs', 'appWindows', 'windowOpen'];
+// 用户真实操作后的一小段时间内出现的弹窗视为“用户主动触发”，只拦模式下一律放行。
+const GESTURE_WINDOW_MS = 2500;
+const GESTURE_EVENTS = ['pointerdown', 'mousedown', 'touchstart', 'keydown', 'click'];
 const POPUP_ACTIONS = ['cancel', 'confirm', 'reject'];
 
 const TOAST_METHODS = ['info', 'success', 'warning', 'error'];
@@ -53,6 +57,15 @@ const pendingTimers = new Set();
 const pendingDialogs = new WeakSet();
 const dismissedDialogs = new WeakSet();
 const state = { count: 0, records: [] };
+
+let lastGestureAt = 0;
+function noteGesture(event) {
+    if (event?.isTrusted) lastGestureAt = Date.now();
+}
+/** 仅在“只拦自动弹窗”模式下，把紧跟在真实点击/按键后的弹窗当成用户主动打开。 */
+function userInitiated() {
+    return cfg.onlyAuto && lastGestureAt > 0 && Date.now() - lastGestureAt <= GESTURE_WINDOW_MS;
+}
 
 let styleEl = null;
 let panel = null;
@@ -219,7 +232,7 @@ function installNative() {
     if (typeof w.alert === 'function') {
         const orig = w.alert;
         w.alert = function patchedAlert(message) {
-            if (active() && cfg.native) {
+            if (active() && cfg.native && !userInitiated()) {
                 const text = textOf(message);
                 if (!whitelisted(text)) {
                     note('alert', text || '(空)');
@@ -236,7 +249,7 @@ function installNative() {
     if (typeof w.confirm === 'function') {
         const orig = w.confirm;
         w.confirm = function patchedConfirm(message) {
-            if (active() && cfg.native) {
+            if (active() && cfg.native && !userInitiated()) {
                 const text = textOf(message);
                 if (!whitelisted(text)) {
                     note('confirm', text || '(空)');
@@ -253,7 +266,7 @@ function installNative() {
     if (typeof w.prompt === 'function') {
         const orig = w.prompt;
         w.prompt = function patchedPrompt(message, defaultValue) {
-            if (active() && cfg.native) {
+            if (active() && cfg.native && !userInitiated()) {
                 const text = textOf(message);
                 if (!whitelisted(text)) {
                     note('prompt', text || '(空)');
@@ -276,7 +289,7 @@ function installWindowOpen() {
     if (typeof globalThis.open !== 'function') return;
     const orig = globalThis.open;
     globalThis.open = function patchedOpen(url) {
-        if (active() && cfg.windowOpen) {
+        if (active() && cfg.windowOpen && !userInitiated()) {
             const text = typeof url === 'string' ? url : '';
             if (!whitelisted(text)) {
                 note('window.open', text || '(空)');
@@ -340,7 +353,7 @@ async function installPopup() {
     }
     const origShow = Popup.prototype.show;
     Popup.prototype.show = function patchedShow(...args) {
-        if (active() && cfg.popup) {
+        if (active() && cfg.popup && !userInitiated()) {
             let text = '';
             try {
                 text = textOf(this.content) || textOf(this.dlg?.textContent);
@@ -403,6 +416,7 @@ function dispatchEscape(dlg) {
 function shouldDismissDialog(dlg) {
     if (dlg.matches('.popup[data-id]')) return false; // Popup 类，已在 show() 处理
     if (dlg.matches('.luker-image-lightbox')) return false; // 看图灯箱
+    if (userInitiated()) return false; // 用户主动点出来的对话框放行
     const isAppWindow = dlg.classList.contains('dw-layer');
     return isAppWindow ? cfg.appWindows : cfg.dialogs;
 }
@@ -572,6 +586,7 @@ function mountPanel() {
     fields.style.cssText = 'display:grid;gap:6px;padding-block:6px';
 
     buildCheckbox(fields, 'enabled', '启用弹窗屏蔽（总开关）');
+    buildCheckbox(fields, 'onlyAuto', '只拦自动弹窗（点击触发的确认框、设置面板放行）');
     buildCheckbox(fields, 'toast', '屏蔽提示通知（toast 浮条）');
     buildCheckbox(fields, 'popup', '屏蔽通用弹窗（确认 / 信息 / 输入框）');
 
@@ -619,7 +634,7 @@ function mountPanel() {
 
     const help = doc.createElement('small');
     help.textContent =
-        '被屏蔽的确认框按上面选的方式返回；默认「自动取消」，删除、重置等操作不会执行。也可在控制台调用 window.LukerPopupBlocker。';
+        '默认只拦自动弹出的公告、更新提示、通知权限、性能告警等；你自己点击触发的确认框、输入框、扩展面板会正常放行，不会把界面点不动。取消勾选「只拦自动弹窗」后连点击触发的也一并拦截（按上面选的方式返回，默认「自动取消」）。也可在控制台调用 window.LukerPopupBlocker。';
     panel.append(help);
 
     const footer = doc.createElement('div');
@@ -694,6 +709,14 @@ async function start() {
     running = true;
     started = true;
     cfg = readConfig();
+
+    for (const type of GESTURE_EVENTS) {
+        const handler = noteGesture;
+        try {
+            globalThis.addEventListener?.(type, handler, { capture: true, passive: true });
+            cleanups.push(() => globalThis.removeEventListener?.(type, handler, { capture: true }));
+        } catch { /* ignore */ }
+    }
 
     installStyle();
     installNative();
